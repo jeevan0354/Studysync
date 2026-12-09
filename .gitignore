@@ -1,0 +1,9 @@
+node_modules/
+.env
+frontend/dist/
+*.log
+.env.*
+!.env.example
+.DS_Store
+coverage/
+*temporary-logins.csv

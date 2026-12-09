@@ -1,0 +1,10 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {canSection,canConversation,safeFile}=require('../src/policy');
+const student={_id:'u1',role:'student',section:'a'},faculty={_id:'u2',role:'faculty',sections:['b']},admin={_id:'u3',role:'admin'};
+test('student sees only assigned section',()=>{assert.equal(canSection(student,'a'),true);assert.equal(canSection(student,'b'),false)});
+test('faculty sees only assigned sections',()=>{assert.equal(canSection(faculty,'a'),false);assert.equal(canSection(faculty,'b'),true)});
+test('admin can manage sections',()=>assert.equal(canSection(admin,'a'),true));
+test('group membership is enforced',()=>assert.equal(canConversation(faculty,{kind:'group',section:'a'}),false));
+test('private messages deny even unrelated admin',()=>{const c={kind:'direct',members:['u1','u2']};assert.equal(canConversation(student,c),true);assert.equal(canConversation(admin,c),false)});
+test('valid PDF signature accepted',()=>assert.equal(safeFile('notes.pdf',Buffer.from('%PDF-1.7')),'application/pdf'));
+test('disguised executable rejected',()=>assert.equal(safeFile('notes.pdf',Buffer.from('MZ executable')),null));
+test('HTML and executable extensions rejected',()=>{assert.equal(safeFile('x.html',Buffer.from('<html>')),null);assert.equal(safeFile('x.exe',Buffer.from('MZ')),null)});

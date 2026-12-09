@@ -1,0 +1,1 @@
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');const p=path.join(__dirname,'../backend/.env');if(!fs.existsSync(p))fs.writeFileSync(p,fs.readFileSync(p+'.example','utf8').replace('REPLACE_WITH_RANDOM_SECRET',crypto.randomBytes(48).toString('hex')),{mode:0o600});console.log('Backend environment ready (existing configuration preserved).');

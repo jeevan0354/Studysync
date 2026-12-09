@@ -1,0 +1,17 @@
+{
+  "name": "studysync",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "setup": "node scripts/setup.cjs && npm --prefix frontend ci && npm --prefix backend ci",
+    "env:setup": "node scripts/setup.cjs",
+    "dev": "npm --prefix frontend run dev",
+    "server": "npm --prefix backend run dev",
+    "seed": "npm --prefix backend run seed",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start",
+    "test": "node --test backend/test/*.test.cjs",
+    "test:e2e": "node scripts/runtime-test.cjs",
+    "test:browser": "node scripts/runtime-test.cjs --browser"
+  }
+}

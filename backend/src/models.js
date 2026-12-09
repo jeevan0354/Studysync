@@ -1,0 +1,15 @@
+const mongoose=require('mongoose');const {Schema,model}=mongoose;const ref=(name,required=false)=>({type:Schema.Types.ObjectId,ref:name,required});const str=(max=200)=>({type:String,trim:true,required:true,maxlength:max});const make=(name,fields,indexes=[])=>{const s=new Schema(fields,{timestamps:true});for(const [keys,opts] of indexes)s.index(keys,opts);return model(name,s)};
+const Department=make('Department',{name:str(),code:{...str(20),uppercase:true,unique:true}});
+const Section=make('Section',{department:ref('Department',true),year:{type:Number,required:true,min:1,max:4,validate:Number.isInteger},name:{...str(20),uppercase:true},classTeacher:ref('User')},[[{department:1,year:1,name:1},{unique:true}]]);
+const User=make('User',{name:str(),email:{...str(254),lowercase:true,unique:true},usn:{type:String,trim:true,uppercase:true,unique:true,sparse:true,match:/^[A-Z0-9-]{3,40}$/},mustChangePassword:{type:Boolean,default:false},passwordHash:{type:String,required:true,select:false},role:{type:String,enum:['student','faculty','admin'],required:true},section:ref('Section'),sections:[ref('Section')],subject:String,lastSeenAt:Date,active:{type:Boolean,default:true}});
+const Timetable=make('Timetable',{section:{...ref('Section',true),unique:true},entries:[{day:{type:Number,min:1,max:6,required:true},start:str(5),end:str(5),subject:str(),room:str(80)}]});
+const Deadline=make('Deadline',{section:ref('Section',true),subject:str(),title:str(),due:{type:Date,required:true},by:ref('User',true),doneBy:[ref('User')]});
+const Notice=make('Notice',{section:ref('Section'),text:str(2000),by:ref('User',true)});
+const Subject=make('Subject',{name:str(),code:str(30),semester:{type:Number,min:1,max:8,required:true},department:ref('Department')});
+const Library=make('Library',{subject:ref('Subject'),title:str(),type:{type:String,enum:['Question paper','Book','Video','Lab','Portal','Solved paper'],required:true},url:{...str(2048),match:/^https?:\/\//i}});
+const Conversation=make('Conversation',{kind:{type:String,enum:['group','direct'],required:true},key:{...str(100),unique:true},section:ref('Section'),members:[ref('User')],lastMessageAt:Date});
+const file={id:Schema.Types.ObjectId,name:String,size:Number,mime:String};
+const Message=make('Message',{conversation:ref('Conversation',true),sender:ref('User',true),clientId:{type:String,maxlength:80},text:{type:String,trim:true,maxlength:4000,default:''},file,replyTo:ref('Message'),reactions:[{emoji:String,users:[ref('User')]}],readBy:[ref('User')],editedAt:Date},[[{conversation:1,createdAt:-1},{}],[{conversation:1,sender:1,clientId:1},{unique:true,partialFilterExpression:{clientId:{$type:'string'}}}]]);
+const Resource=make('Resource',{section:ref('Section',true),title:str(),subject:str(),by:ref('User',true),file});
+const Notification=make('Notification',{user:ref('User',true),title:str(),body:String,read:{type:Boolean,default:false}},[[{user:1,createdAt:-1},{}]]);
+module.exports={mongoose,Department,Section,User,Timetable,Deadline,Notice,Subject,Library,Conversation,Message,Resource,Notification};
