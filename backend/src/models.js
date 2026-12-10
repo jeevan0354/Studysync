@@ -12,4 +12,5 @@ const file={id:Schema.Types.ObjectId,name:String,size:Number,mime:String};
 const Message=make('Message',{conversation:ref('Conversation',true),sender:ref('User',true),clientId:{type:String,maxlength:80},text:{type:String,trim:true,maxlength:4000,default:''},file,replyTo:ref('Message'),reactions:[{emoji:String,users:[ref('User')]}],readBy:[ref('User')],editedAt:Date},[[{conversation:1,createdAt:-1},{}],[{conversation:1,sender:1,clientId:1},{unique:true,partialFilterExpression:{clientId:{$type:'string'}}}]]);
 const Resource=make('Resource',{section:ref('Section',true),title:str(),subject:str(),by:ref('User',true),file});
 const Notification=make('Notification',{user:ref('User',true),title:str(),body:String,read:{type:Boolean,default:false}},[[{user:1,createdAt:-1},{}]]);
-module.exports={mongoose,Department,Section,User,Timetable,Deadline,Notice,Subject,Library,Conversation,Message,Resource,Notification};
+const study = require('./study-models')({Schema, make, ref, str, file});
+module.exports={...study,mongoose,Department,Section,User,Timetable,Deadline,Notice,Subject,Library,Conversation,Message,Resource,Notification};

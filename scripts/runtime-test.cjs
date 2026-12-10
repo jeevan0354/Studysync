@@ -23,6 +23,37 @@ const dm=await json(s.token,'/direct/'+t.user._id,'POST');assert.equal((await js
 await json(t.token,'/messages/'+m._id+'/reaction','POST',{emoji:'👍'});await json(s.token,'/messages/'+m._id,'PATCH',{text:'Edited private message'});await request(t.token,'/messages/'+m._id,'PATCH',{text:'Forbidden edit'},403);await json(t.token,'/messages/'+dm._id,'POST',{text:'Reply',replyTo:m._id});const receipt=event(sx,'message',v=>v.cid===dm._id);await json(t.token,'/conversations/'+dm._id+'/read','POST');await receipt;const read=await json(s.token,'/messages/'+dm._id);const edited=read.find(x=>x._id===m._id);assert.equal(edited.text,'Edited private message');assert(edited.reactions.some(x=>x.emoji==='👍'&&x.users.includes(t.user._id)));assert(edited.readBy.includes(t.user._id));assert(read.some(x=>x.replyTo?._id===m._id));check('Reactions, replies, editing, unauthorized edit denial and persisted read tracking');
 const bytes=Buffer.from('%PDF-1.4\nStudySync attachment runtime test\n%%EOF\n');const form=new FormData();form.append('file',new Blob([bytes],{type:'application/pdf'}),'test.pdf');const fileEvent=event(tx,'message',v=>v.cid===dm._id);const attachment=await json(s.token,'/messages/'+dm._id,'POST',form);await fileEvent;const dl=await request(t.token,'/messages/'+attachment._id+'/file');assert.deepEqual(Buffer.from(await dl.arrayBuffer()),bytes);await request(a.token,'/messages/'+attachment._id+'/file','GET',undefined,403);await request(null,'/messages/'+attachment._id+'/file','GET',undefined,401);check('Live private attachment, byte-for-byte download, outsider denial');
 const bad=new FormData();bad.append('file',new Blob(['not a PDF']),'fake.pdf');await request(s.token,'/messages/'+dm._id,'POST',bad,400);const huge=new FormData();huge.append('file',new Blob([Buffer.alloc(25*1024*1024+1)]),'large.pdf');await request(s.token,'/messages/'+dm._id,'POST',huge,413);check('Invalid and oversized attachments rejected');
-if(process.argv.includes('--browser')){let playwright;try{playwright=require('playwright')}catch{throw Error('Install browser test dependency: npm install --no-save --package-lock=false playwright && npx playwright install chromium')};browser=await playwright.chromium.launch({headless:true});for(const [role,email,password] of [['admin',a.user.email,'Admin@123'],['faculty',f.user.email,'Faculty@123'],['student',s.user.email,'Student@123']]){const context=await browser.newContext({viewport:{width:1280,height:800}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/'+role);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('navigation',{name:'Main navigation'}).waitFor();await page.getByText(/Hello,/).waitFor();await page.getByRole('button',{name:'Messages',exact:true}).click();await page.getByPlaceholder('Search chats or contacts').waitFor();assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
-tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');console.log('All requested runtime tests passed.');
+const classFile = new FormData();
+classFile.append('section', d.sections[0]._id);
+classFile.append('title', 'Runtime class resource');
+classFile.append('subject', d.subjects[0].name);
+classFile.append('file', new Blob([bytes]), 'class-resource.pdf');
+const resource = await json(s.token, '/resources', 'POST', classFile);
+assert((await json(t.token, '/data')).resources.some(entry => entry._id === resource._id));
+assert.deepEqual(Buffer.from(await (await request(t.token, '/resources/' + resource._id + '/file')).arrayBuffer()), bytes);
+check('Existing class resource sharing and download');
+const verifyStudyRestart = await require('./study-test.cjs')({
+  json, request, a, f, s, t, outsider: importedLogin, subject: d.subjects[0]._id, bytes
+});
+check('Six study features, duplicate protection and student, owner and member permissions');
+if(process.argv.includes('--browser')){let playwright;try{playwright=require('playwright')}catch{throw Error('Install browser test dependency: npm install --no-save --package-lock=false playwright && npx playwright install chromium')};browser=await playwright.chromium.launch({headless:true});for(const [role,email,password] of [['admin',a.user.email,'Admin@123'],['faculty',f.user.email,'Faculty@123'],['student',s.user.email,'Student@123']]){const context=await browser.newContext({viewport:{width:1280,height:800}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/'+role);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('navigation',{name:'Main navigation'}).waitFor();await page.getByText(/Hello,/).waitFor();if(role==='student'){
+  await page.getByRole('button',{name:'Study workspace',exact:true}).click();
+  await page.getByText('Runtime doubt',{exact:true}).waitFor();
+  for(const [tab,content] of [
+    ['Study groups','Private group'],['Project boards','Runtime board'],['Peer learning','React'],
+    ['Question paper bank','Runtime question paper'],['Personal tasks','Updated test task']
+  ]){
+    await page.getByRole('button',{name:tab,exact:true}).click();
+    if(tab==='Peer learning') await page.getByRole('heading',{name:'Learning requests'}).waitFor();
+    else await page.getByText(content,{exact:true}).waitFor();
+  }
+  await page.getByRole('button',{name:'Add task',exact:true}).click();
+  await page.getByLabel('Title',{exact:true}).fill('Browser personal task');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByText('Browser personal task',{exact:true}).waitFor();
+}else{
+  assert.equal(await page.getByRole('button',{name:'Study workspace',exact:true}).count(),0);
+}
+await page.getByRole('button',{name:'Messages',exact:true}).click();await page.getByPlaceholder('Search chats or contacts').waitFor();assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
+tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');console.log('All requested runtime tests passed.');
 })().catch(e=>{console.error('FAIL — '+e.message);process.exitCode=1}).finally(async()=>{for(const x of sockets)x.disconnect();if(browser)await browser.close().catch(()=>{});await stop();if(client){await client.dropDatabase().catch(e=>{console.error('Could not remove isolated test database '+db+': '+e.message);process.exitCode=1});await client.close()}});

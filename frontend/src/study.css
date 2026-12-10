@@ -1,0 +1,17 @@
+.study-workspace { min-width: 0; }
+.study-toolbar { flex-wrap: wrap; }
+.study-toolbar .in:not(.compact) { flex: 1 1 13rem; }
+.study-nav { margin-bottom: 1rem; }
+.study-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.study-answer { margin: .75rem 0; padding: .75rem; border-left: 2px solid var(--line); }
+.study-progress { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.study-progress progress { accent-color: var(--ac); }
+.study-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin: .75rem 0; }
+.study-column { min-width: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 14px; }
+.study-column h4 { margin: 0 0 .5rem; }
+.study-task { padding: .65rem; margin-top: .5rem; border-radius: 10px; background: var(--glass2); overflow-wrap: anywhere; }
+.study-task .in { width: 100%; min-width: 0; margin-top: .4rem; }
+.study-task .tools { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .study-board { grid-template-columns: 1fr; }
+}
