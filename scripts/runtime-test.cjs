@@ -14,7 +14,7 @@ async function start(){child=launch('src/index.js',env);for(let i=0;i<80;i++){if
 async function request(token,url,method='GET',body,status=200){const form=body instanceof FormData;const r=await fetch(base+'/api'+url,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body&&!form?{'Content-Type':'application/json'}:{})},body:body?(form?body:JSON.stringify(body)):undefined});assert.equal(r.status,status,`${method} ${url} expected ${status}: ${r.status===status?'':await r.clone().text()}`);return r}
 const json=async(...a)=>(await request(...a)).json();const login=(email,password,role)=>json(null,'/login','POST',{email,password,role});await start();check('Backend health');for(const r of ['/','/student','/faculty','/admin']){const res=await fetch(base+r);assert.equal(res.status,200);assert.match(await res.text(),/id="root"/)}check('Production-built SPA routes');
 const a=await login('admin@college.edu','Admin@123','admin'),f=await login('faculty1@college.edu','Faculty@123','faculty'),s=await login('student1@college.edu','Student@123','student'),t=await login('student2@college.edu','Student@123','student');await request(null,'/login','POST',{email:s.user.email,password:'Student@123',role:'admin'},401);await request(null,'/data','GET',undefined,401);check('Four account logins, wrong portal and unauthenticated access rejected');
-const d=await json(s.token,'/data');assert(d.timetables.length&&d.deadlines.length&&d.library.length);const group=d.conversations.find(x=>x.kind==='group');assert(group);await request(s.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);await request(f.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);check('Academic records and role restrictions');
+const d=await json(s.token,'/data');assert(d.timetables.length&&d.deadlines.length&&d.library.length);const group=d.conversations.find(x=>x.kind==='group'&&x.groupType!=='unofficial');const unofficial=d.conversations.find(x=>x.groupType==='unofficial');assert(group&&unofficial);await request(s.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);await request(f.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);check('Academic records and role restrictions');
 const adminData=await json(a.token,'/data');
 const makeSection=name=>json(a.token,'/sections','POST',{department:adminData.departments[0]._id,year:4,name});
 const empty=await makeSection('EMPTY TEST');
@@ -40,8 +40,12 @@ const [deletion,addition]=await Promise.all([
 assert(deletion.status===200&&addition.status===404||deletion.status===409&&addition.status===200,
   'Concurrent deletion and timetable write must leave a consistent section');
 const chatSection=await makeSection('CHAT TEST');
-const chat=(await json(a.token,'/data')).conversations.find(c=>c.section?._id===chatSection._id);
-await json(a.token,'/messages/'+chat._id,'POST',{text:'Keep this section message'});
+const facultyId=new mongoose.Types.ObjectId(f.user._id);
+const chatSectionId=new mongoose.Types.ObjectId(chatSection._id);
+await client.db.collection('users').updateOne({_id:facultyId},{$addToSet:{sections:chatSectionId}});
+const chat=(await json(f.token,'/data')).conversations.find(c=>c.section?._id===chatSection._id);
+await json(f.token,'/messages/'+chat._id,'POST',{text:'Keep this section message'});
+await client.db.collection('users').updateOne({_id:facultyId},{$pull:{sections:chatSectionId}});
 await request(a.token,'/sections/'+chatSection._id,'DELETE',undefined,409);
 check('Section deletion role checks, empty section cleanup, linked data preservation and concurrent writes');
 
@@ -49,6 +53,64 @@ const roster={section:d.sections[0]._id,rows:[{name:'Imported Student',email:'im
 
 async function connect(token){const x=io(base,{auth:{token},transports:['websocket'],reconnection:false,autoConnect:false,extraHeaders:{Origin:base}});sockets.push(x);const connected=event(x,'connect');x.connect();await connected;return x}
 const sx=await connect(s.token),tx=await connect(t.token);check('Authenticated WebSocket connections');const typing=event(tx,'typing',v=>v.cid===group._id&&v.active&&v.user===s.user._id);sx.emit('typing',{cid:group._id,active:true});await typing;check('Live typing delivered to another account');const gm=event(tx,'message',v=>v.cid===group._id);const sendBody={text:'Group runtime test',clientId:crypto.randomUUID()};const g=await json(s.token,'/messages/'+group._id,'POST',sendBody);await gm;const repeat=await json(s.token,'/messages/'+group._id,'POST',sendBody);assert.equal(repeat._id,g._id);assert.equal((await json(t.token,'/messages/'+group._id)).filter(x=>x._id===g._id).length,1);assert((await json(t.token,'/messages/'+group._id)).some(x=>x._id===g._id));check('Live group messaging');
+const faculty2=await json(a.token,'/users','POST',{
+  name:'Faculty Two',email:'faculty2@college.edu',role:'faculty',password:'Faculty@456',sections:[]
+});
+const colleague=await login(faculty2.email,'Faculty@456','faculty');
+const officialData=await json(f.token,'/data');
+assert(officialData.conversations.some(c=>c._id===group._id));
+assert(!officialData.conversations.some(c=>c._id===unofficial._id));
+assert.deepEqual(officialData.chatContacts.map(u=>u.role),['faculty']);
+assert.deepEqual((await json(a.token,'/data')).conversations,[]);
+assert.deepEqual((await json(a.token,'/data')).chatContacts,[]);
+assert(d.chatContacts.every(u=>u.role==='student'));
+await request(a.token,'/messages/'+group._id,'GET',undefined,403);
+await request(a.token,'/messages/'+group._id,'POST',{text:'Admin cannot post'},403);
+await request(f.token,'/messages/'+unofficial._id,'GET',undefined,403);
+await request(f.token,'/messages/'+unofficial._id,'POST',{text:'Faculty cannot post'},403);
+await request(s.token,'/direct/'+f.user._id,'POST',undefined,403);
+await request(f.token,'/direct/'+s.user._id,'POST',undefined,403);
+await request(a.token,'/direct/'+s.user._id,'POST',undefined,403);
+
+const facultySocket=await connect(f.token),adminSocket=await connect(a.token);
+const officialMessage=event(tx,'message',message=>message.cid===group._id);
+await json(f.token,'/messages/'+group._id,'POST',{text:'Official faculty announcement'});
+await officialMessage;
+let leaked=false;
+for(const socket of [facultySocket,adminSocket]){
+  socket.on('message',message=>{if(message.cid===unofficial._id)leaked=true});
+  socket.on('typing',message=>{if(message.cid===unofficial._id)leaked=true});
+}
+const studentTyping=event(tx,'typing',message=>message.cid===unofficial._id);
+sx.emit('typing',{cid:unofficial._id,active:true});
+await studentTyping;
+const studentPost=event(tx,'message',message=>message.cid===unofficial._id);
+const unofficialFile=new FormData();
+unofficialFile.append('file',new Blob(['%PDF-1.4\n']), 'student-group.pdf');
+const privateMessage=await json(s.token,'/messages/'+unofficial._id,'POST',unofficialFile);
+await studentPost;
+for(const staff of [a,f]){
+  await request(staff.token,'/messages/'+privateMessage._id+'/file','GET',undefined,403);
+  await request(staff.token,'/messages/'+privateMessage._id+'/reaction','POST',{emoji:'👍'},403);
+  await request(staff.token,'/conversations/'+unofficial._id+'/read','POST',undefined,403);
+  const data=await json(staff.token,'/data');
+  assert(!data.notifications.some(n=>n.chatConversation===unofficial._id));
+}
+assert.equal(leaked,false);
+
+const legacy=(await client.db.collection('conversations').insertOne({
+  kind:'direct',key:'legacy-cross-role',members:[new mongoose.Types.ObjectId(s.user._id),facultyId]
+})).insertedId;
+for(const account of [s,f]){
+  await request(account.token,'/messages/'+legacy,'GET',undefined,403);
+  assert(!(await json(account.token,'/data')).conversations.some(room=>room._id===String(legacy)));
+}
+const staffDm=await json(f.token,'/direct/'+colleague.user._id,'POST');
+await json(f.token,'/messages/'+staffDm._id,'POST',{text:'Faculty-to-faculty DM'});
+assert.equal((await json(colleague.token,'/messages/'+staffDm._id)).length,1);
+await request(s.token,'/messages/'+staffDm._id,'GET',undefined,403);
+await request(a.token,'/messages/'+staffDm._id,'GET',undefined,403);
+check('Admin chat blocked; official and unofficial groups, student and faculty DMs, file access and socket permissions verified');
 const dm=await json(s.token,'/direct/'+t.user._id,'POST');assert.equal((await json(s.token,'/conversations/'+dm._id+'/presence')).online,true);await request(a.token,'/conversations/'+dm._id+'/presence','GET',undefined,403);check('DM presence and private presence authorization');const incoming=event(tx,'message',v=>v.cid===dm._id);const m=await json(s.token,'/messages/'+dm._id,'POST',{text:'Private runtime test'});await incoming;await request(a.token,'/messages/'+dm._id,'GET',undefined,403);await request(f.token,'/messages/'+dm._id,'GET',undefined,403);check('Live DM and unrelated user denial');
 await json(t.token,'/messages/'+m._id+'/reaction','POST',{emoji:'👍'});await json(s.token,'/messages/'+m._id,'PATCH',{text:'Edited private message'});await request(t.token,'/messages/'+m._id,'PATCH',{text:'Forbidden edit'},403);await json(t.token,'/messages/'+dm._id,'POST',{text:'Reply',replyTo:m._id});const receipt=event(sx,'message',v=>v.cid===dm._id);await json(t.token,'/conversations/'+dm._id+'/read','POST');await receipt;const read=await json(s.token,'/messages/'+dm._id);const edited=read.find(x=>x._id===m._id);assert.equal(edited.text,'Edited private message');assert(edited.reactions.some(x=>x.emoji==='👍'&&x.users.includes(t.user._id)));assert(edited.readBy.includes(t.user._id));assert(read.some(x=>x.replyTo?._id===m._id));check('Reactions, replies, editing, unauthorized edit denial and persisted read tracking');
 const bytes=Buffer.from('%PDF-1.4\nStudySync attachment runtime test\n%%EOF\n');const form=new FormData();form.append('file',new Blob([bytes],{type:'application/pdf'}),'test.pdf');const fileEvent=event(tx,'message',v=>v.cid===dm._id);const attachment=await json(s.token,'/messages/'+dm._id,'POST',form);await fileEvent;const dl=await request(t.token,'/messages/'+attachment._id+'/file');assert.deepEqual(Buffer.from(await dl.arrayBuffer()),bytes);await request(a.token,'/messages/'+attachment._id+'/file','GET',undefined,403);await request(null,'/messages/'+attachment._id+'/file','GET',undefined,401);check('Live private attachment, byte-for-byte download, outsider denial');
@@ -149,6 +211,15 @@ if(role==='student'){
   await page.getByRole('heading',{name:'Faculty resource',exact:true}).waitFor();
   await page.getByRole('heading',{name:'Administrator resource',exact:true}).waitFor();
 }
-await page.getByRole('button',{name:'Messages',exact:true}).click();await page.getByPlaceholder('Search chats or contacts').waitFor();assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
+if(role==='admin'){
+  assert.equal(await page.getByRole('button',{name:'Messages',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Open messages',exact:true}).count(),0);
+}else{
+  await page.getByRole('button',{name:'Messages',exact:true}).click();
+  await page.getByPlaceholder('Search chats or contacts').waitFor();
+  await page.getByRole('button',{name:/ · Official/}).waitFor();
+  assert.equal(await page.getByRole('button',{name:/ · Unofficial/}).count(),role==='student'?1:0);
+}
+assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
 tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');console.log('All requested runtime tests passed.');
 })().catch(e=>{console.error('FAIL — '+e.message);process.exitCode=1}).finally(async()=>{for(const x of sockets)x.disconnect();if(browser)await browser.close().catch(()=>{});await stop();if(client){await client.dropDatabase().catch(e=>{console.error('Could not remove isolated test database '+db+': '+e.message);process.exitCode=1});await client.close()}});
