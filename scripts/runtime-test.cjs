@@ -53,15 +53,54 @@ const dm=await json(s.token,'/direct/'+t.user._id,'POST');assert.equal((await js
 await json(t.token,'/messages/'+m._id+'/reaction','POST',{emoji:'👍'});await json(s.token,'/messages/'+m._id,'PATCH',{text:'Edited private message'});await request(t.token,'/messages/'+m._id,'PATCH',{text:'Forbidden edit'},403);await json(t.token,'/messages/'+dm._id,'POST',{text:'Reply',replyTo:m._id});const receipt=event(sx,'message',v=>v.cid===dm._id);await json(t.token,'/conversations/'+dm._id+'/read','POST');await receipt;const read=await json(s.token,'/messages/'+dm._id);const edited=read.find(x=>x._id===m._id);assert.equal(edited.text,'Edited private message');assert(edited.reactions.some(x=>x.emoji==='👍'&&x.users.includes(t.user._id)));assert(edited.readBy.includes(t.user._id));assert(read.some(x=>x.replyTo?._id===m._id));check('Reactions, replies, editing, unauthorized edit denial and persisted read tracking');
 const bytes=Buffer.from('%PDF-1.4\nStudySync attachment runtime test\n%%EOF\n');const form=new FormData();form.append('file',new Blob([bytes],{type:'application/pdf'}),'test.pdf');const fileEvent=event(tx,'message',v=>v.cid===dm._id);const attachment=await json(s.token,'/messages/'+dm._id,'POST',form);await fileEvent;const dl=await request(t.token,'/messages/'+attachment._id+'/file');assert.deepEqual(Buffer.from(await dl.arrayBuffer()),bytes);await request(a.token,'/messages/'+attachment._id+'/file','GET',undefined,403);await request(null,'/messages/'+attachment._id+'/file','GET',undefined,401);check('Live private attachment, byte-for-byte download, outsider denial');
 const bad=new FormData();bad.append('file',new Blob(['not a PDF']),'fake.pdf');await request(s.token,'/messages/'+dm._id,'POST',bad,400);const huge=new FormData();huge.append('file',new Blob([Buffer.alloc(25*1024*1024+1)]),'large.pdf');await request(s.token,'/messages/'+dm._id,'POST',huge,413);check('Invalid and oversized attachments rejected');
-const classFile = new FormData();
-classFile.append('section', d.sections[0]._id);
-classFile.append('title', 'Runtime class resource');
-classFile.append('subject', d.subjects[0].name);
-classFile.append('file', new Blob([bytes]), 'class-resource.pdf');
-const resource = await json(s.token, '/resources', 'POST', classFile);
-assert((await json(t.token, '/data')).resources.some(entry => entry._id === resource._id));
-assert.deepEqual(Buffer.from(await (await request(t.token, '/resources/' + resource._id + '/file')).arrayBuffer()), bytes);
-check('Existing class resource sharing and download');
+async function shareFile(account,title,audience){
+  const file=new FormData();
+  file.append('section',d.sections[0]._id);
+  file.append('title',title);
+  file.append('subject','Runtime test');
+  file.append('file',new Blob([bytes]),'class-resource.pdf');
+  file.append('audience',audience);
+  return json(account.token,'/resources','POST',file);
+}
+
+const resource=await shareFile(s,'Classmates’ resource','class');
+const facultyResource=await shareFile(f,'Faculty resource','students');
+const adminResource=await shareFile(a,'Administrator resource','students');
+assert.equal(resource.audience,'students');
+for(const file of [facultyResource,adminResource])assert.equal(file.audience,'class');
+const resourcePath=file=>'/resources/'+file._id;
+const verifyStudentFiles=async()=>{
+  const studentData=await json(t.token,'/data');
+  assert(studentData.notifications.some(n=>n.body===resource.title));
+  for(const file of [resource,facultyResource,adminResource]){
+    assert(studentData.resources.some(r=>r._id===file._id));
+    const download=await request(t.token,resourcePath(file)+'/file');
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()),bytes);
+  }
+};
+const verifyStaffAccess=async()=>{
+  for(const staff of [a,f]){
+    const staffData=await json(staff.token,'/data');
+    assert(!staffData.resources.some(r=>r._id===resource._id));
+    assert(!staffData.notifications.some(n=>n.body===resource.title));
+    assert(staffData.resources.some(r=>r._id===facultyResource._id));
+    await request(staff.token,resourcePath(resource)+'/file','GET',undefined,404);
+    await request(staff.token,resourcePath(resource),'DELETE',undefined,404);
+  }
+};
+await verifyStudentFiles();
+await verifyStaffAccess();
+await request(t.token,resourcePath(resource),'DELETE',undefined,403);
+const resourceIds=[resource,facultyResource,adminResource].map(file=>new mongoose.Types.ObjectId(file._id));
+await client.db.collection('resources').updateMany({_id:{$in:resourceIds}},{$unset:{audience:1}});
+await client.db.collection('notifications').insertOne({
+  user:new mongoose.Types.ObjectId(a.user._id),title:'New class file',body:resource.title
+});
+await verifyStudentFiles();
+await verifyStaffAccess();
+const deletable=await shareFile(s,'Student-owned test upload','students');
+await request(s.token,resourcePath(deletable),'DELETE');
+check('Student uploads and alerts are private from staff; students can download both staff roles’ files, including legacy uploads');
 const verifyStudyRestart = await require('./study-test.cjs')({
   json, request, a, f, s, t, outsider: importedLogin, subject: d.subjects[0]._id, bytes
 });
@@ -102,6 +141,13 @@ if(role==='admin'){
   page.once('dialog',dialog=>dialog.dismiss());
   await row.getByRole('button',{name:'Delete',exact:true}).click();
   await row.waitFor();
+}
+if(role==='student'){
+  await page.getByRole('button',{name:'Class files',exact:true}).click();
+  await page.getByRole('heading',{name:'Student resource sharing',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Classmates’ resource',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Faculty resource',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Administrator resource',exact:true}).waitFor();
 }
 await page.getByRole('button',{name:'Messages',exact:true}).click();await page.getByPlaceholder('Search chats or contacts').waitFor();assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
 tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');console.log('All requested runtime tests passed.');
