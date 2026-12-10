@@ -204,6 +204,11 @@ if(role==='admin'){
   await row.getByRole('button',{name:'Delete',exact:true}).click();
   await row.waitFor();
 }
+if(role==='faculty'){
+  assert.equal(await page.locator('aside.side').getByText('Faculty One',{exact:true}).count(),0);
+  await page.locator('aside.side').getByRole('heading',{name:'Today',exact:true}).waitFor();
+  await page.locator('header.top').getByText('Faculty One',{exact:true}).waitFor();
+}
 if(role==='student'){
   await page.getByRole('button',{name:'Class files',exact:true}).click();
   await page.getByRole('heading',{name:'Student resource sharing',exact:true}).waitFor();
