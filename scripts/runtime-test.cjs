@@ -15,6 +15,36 @@ async function request(token,url,method='GET',body,status=200){const form=body i
 const json=async(...a)=>(await request(...a)).json();const login=(email,password,role)=>json(null,'/login','POST',{email,password,role});await start();check('Backend health');for(const r of ['/','/student','/faculty','/admin']){const res=await fetch(base+r);assert.equal(res.status,200);assert.match(await res.text(),/id="root"/)}check('Production-built SPA routes');
 const a=await login('admin@college.edu','Admin@123','admin'),f=await login('faculty1@college.edu','Faculty@123','faculty'),s=await login('student1@college.edu','Student@123','student'),t=await login('student2@college.edu','Student@123','student');await request(null,'/login','POST',{email:s.user.email,password:'Student@123',role:'admin'},401);await request(null,'/data','GET',undefined,401);check('Four account logins, wrong portal and unauthenticated access rejected');
 const d=await json(s.token,'/data');assert(d.timetables.length&&d.deadlines.length&&d.library.length);const group=d.conversations.find(x=>x.kind==='group');assert(group);await request(s.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);await request(f.token,'/departments','POST',{name:'Forbidden',code:'NO'},403);check('Academic records and role restrictions');
+const adminData=await json(a.token,'/data');
+const makeSection=name=>json(a.token,'/sections','POST',{department:adminData.departments[0]._id,year:4,name});
+const empty=await makeSection('EMPTY TEST');
+await request(s.token,'/sections/'+empty._id,'DELETE',undefined,403);
+await request(f.token,'/sections/'+empty._id,'DELETE',undefined,403);
+await request(a.token,'/sections/'+d.sections[0]._id,'DELETE',undefined,409);
+await request(a.token,'/sections/'+empty._id,'DELETE');
+assert.equal(await client.db.collection('conversations').countDocuments({key:'group:'+empty._id}),0);
+const scheduleSection=await makeSection('SCHEDULE TEST');
+const fixture=Array.from({length:25},(_,i)=>({
+  day:i%5+1,start:'09:00',end:'10:00',subject:'Fixture class '+(i+1),room:'Room '+(i+1)
+}));
+await json(a.token,'/timetables/'+scheduleSection._id,'PUT',{entries:fixture});
+await request(a.token,'/sections/'+scheduleSection._id,'DELETE',undefined,409);
+const afterDelete=await json(a.token,'/data');
+assert.equal(afterDelete.timetables.find(x=>x.section===scheduleSection._id).entries.length,25);
+assert(afterDelete.users.some(x=>x._id===s.user._id&&x.section===d.sections[0]._id));
+const race=await makeSection('RACE TEST');
+const [deletion,addition]=await Promise.all([
+  fetch(base+'/api/sections/'+race._id,{method:'DELETE',headers:{Authorization:'Bearer '+a.token}}),
+  fetch(base+'/api/timetables/'+race._id,{method:'PUT',headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},body:JSON.stringify({entries:[fixture[0]]})})
+]);
+assert(deletion.status===200&&addition.status===404||deletion.status===409&&addition.status===200,
+  'Concurrent deletion and timetable write must leave a consistent section');
+const chatSection=await makeSection('CHAT TEST');
+const chat=(await json(a.token,'/data')).conversations.find(c=>c.section?._id===chatSection._id);
+await json(a.token,'/messages/'+chat._id,'POST',{text:'Keep this section message'});
+await request(a.token,'/sections/'+chatSection._id,'DELETE',undefined,409);
+check('Section deletion role checks, empty section cleanup, linked data preservation and concurrent writes');
+
 const roster={section:d.sections[0]._id,rows:[{name:'Imported Student',email:'import@college.edu',usn:'1AT24CS999'},{name:'Duplicate',email:'IMPORT@college.edu',usn:'1AT24CS998'},{name:'Existing',email:s.user.email,usn:'1AT24CS997'}]};await request(s.token,'/users/import','POST',roster,403);const preview=await json(a.token,'/users/import','POST',{...roster,preview:true});assert.equal(preview.ready,1);assert.equal(preview.skipped,2);const imported=await json(a.token,'/users/import','POST',roster);assert.equal(imported.created,1);assert.equal((await json(a.token,'/users/import','POST',roster)).created,0);const importedLogin=await login('import@college.edu',imported.rows[0].password,'student');assert.equal(importedLogin.user.mustChangePassword,true);await request(importedLogin.token,'/data','GET',undefined,403);await json(importedLogin.token,'/password','POST',{old:imported.rows[0].password,password:'NewPassword@123'});assert((await json(importedLogin.token,'/data')).sections.some(x=>x._id===roster.section));check('Admin roster preview, duplicate rejection, section assignment and forced password change');
 
 async function connect(token){const x=io(base,{auth:{token},transports:['websocket'],reconnection:false,autoConnect:false,extraHeaders:{Origin:base}});sockets.push(x);const connected=event(x,'connect');x.connect();await connected;return x}
@@ -53,6 +83,25 @@ if(process.argv.includes('--browser')){let playwright;try{playwright=require('pl
   await page.getByText('Browser personal task',{exact:true}).waitFor();
 }else{
   assert.equal(await page.getByRole('button',{name:'Study workspace',exact:true}).count(),0);
+}
+if(role==='admin'){
+  assert.equal(await page.locator('aside.side').getByText('Connected',{exact:false}).count(),0);
+  await page.getByRole('button',{name:'Departments & sections',exact:true}).click();
+  await page.getByRole('combobox',{name:'Timetable section'}).selectOption(scheduleSection._id);
+  assert.equal(await page.getByText(/^Fixture class /).count(),25);
+  await page.getByRole('button',{name:'Mon',exact:true}).click();
+  assert.equal(await page.getByText(/^Fixture class /).count(),5);
+  await page.getByRole('button',{name:'+ Add class',exact:true}).click();
+  assert.equal(await page.getByRole('spinbutton',{name:'Day'}).inputValue(),'1');
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Sat',exact:true}).click();
+  await page.getByText('No classes scheduled for this day.').waitFor();
+  await page.getByRole('button',{name:'Full week',exact:true}).click();
+  assert.equal(await page.getByText(/^Fixture class /).count(),25);
+  const row=page.locator('.row').filter({hasText:'Section SCHEDULE TEST'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await row.getByRole('button',{name:'Delete',exact:true}).click();
+  await row.waitFor();
 }
 await page.getByRole('button',{name:'Messages',exact:true}).click();await page.getByPlaceholder('Search chats or contacts').waitFor();assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
 tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');console.log('All requested runtime tests passed.');

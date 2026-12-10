@@ -15,7 +15,7 @@ function validateRows(rows){
   emails.add(email);if(usn)usns.add(usn);return {row,name,email,usn,status:'ready'};
  });
 }
-async function importStudents({rows,section,User,hash,preview=false}){
+async function importStudents({rows,section,User,hash,createStudent=values=>User.create(values),preview=false}){
  const results=validateRows(rows);
  for(const r of results){
   if(r.status!=='ready')continue;
@@ -23,7 +23,7 @@ async function importStudents({rows,section,User,hash,preview=false}){
   if(await User.exists({$or:conditions})){r.status='skipped';r.reason='Email or USN already exists; account unchanged';continue}
   if(preview)continue;
   const password=crypto.randomBytes(15).toString('base64url');
-  try{await User.create({name:r.name,email:r.email,...(r.usn?{usn:r.usn}:{}),role:'student',section,passwordHash:await hash(password),mustChangePassword:true});r.status='created';r.password=password}
+  try{await createStudent({name:r.name,email:r.email,...(r.usn?{usn:r.usn}:{}),role:'student',section,passwordHash:await hash(password),mustChangePassword:true});r.status='created';r.password=password}
   catch(e){if(e.code===11000){r.status='skipped';r.reason='Account already exists; account unchanged'}else{r.status='failed';r.reason='Account could not be created';}}
  }
  return {rows:results,created:results.filter(r=>r.status==='created').length,skipped:results.filter(r=>r.status==='skipped').length,invalid:results.filter(r=>['invalid','failed'].includes(r.status)).length,ready:results.filter(r=>r.status==='ready').length};
