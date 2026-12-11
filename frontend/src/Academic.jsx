@@ -10,6 +10,14 @@ export function Timetable({data,me,open,act}) {
   const visibleDays=day?[day]:days.map((_,index)=>index+1);
   const visibleRows=rows.filter(entry=>visibleDays.includes(entry.day));
   const slots=[...new Set(visibleRows.map(entry=>entry.start+'–'+entry.end))].sort();
+  const periodFields=[
+    field('day','Day','number',{min:1,max:6}),field('start','Starts','time'),
+    field('end','Ends','time'),field('subject','Subject'),field('room','Classroom'),
+    field('faculty','Assigned faculty','text',{
+      options:options(data.users.filter(user=>user.role==='faculty'&&user.active&&user.sections.some(section=>id(section)===selected))),
+      required:false
+    })
+  ];
   const save=entries=>act('/timetables/'+selected,'PUT',{entries});
   const sectionPicker=<select className="in compact" aria-label="Timetable section" value={selected} onChange={e=>setSectionId(e.target.value)}>
     {data.sections.map(s=><option key={id(s)} value={id(s)}>{label(s)}</option>)}
@@ -34,7 +42,12 @@ export function Timetable({data,me,open,act}) {
               return <div key={value} className="timetable-slot">
                 {classes.map((entry,index)=><div key={id(entry)||index} className="cell" style={{'--c':'var(--ac)'}}>
                   <b>{entry.subject}</b><span>{entry.room}</span>
-                  {canEdit&&<button className="mini" onClick={()=>save(rows.filter(row=>row!==entry)).catch(()=>{})}>Remove</button>}
+                  {canEdit&&<>
+                    <span>{data.users.find(user=>id(user)===id(entry.faculty))?.name||'No faculty assigned'}</span>
+                    <button className="mini" onClick={()=>edit(open,'Edit timetable class',periodFields,
+                      values=>save(rows.map(row=>row===entry?{...row,...values}:row)),{...entry,faculty:id(entry.faculty)})}>Edit</button>
+                    <button className="mini" onClick={()=>save(rows.filter(row=>row!==entry)).catch(()=>{})}>Remove</button>
+                  </>}
                 </div>)}
                 {!classes.length&&<div className="cell free"/>}
               </div>;
@@ -43,10 +56,7 @@ export function Timetable({data,me,open,act}) {
         })}
       </div>
     </div>:<Empty>{day?'No classes scheduled for this day.':'No schedule configured.'}</Empty>}
-    {canEdit&&<button className="btn" onClick={()=>edit(open,'Add timetable class',[
-      field('day','Day','number',{min:1,max:6}),field('start','Starts','time'),
-      field('end','Ends','time'),field('subject','Subject'),field('room','Classroom')
-    ],values=>save([...rows,values]),day?{day}:undefined)}>+ Add class</button>}
+    {canEdit&&<button className="btn" onClick={()=>edit(open,'Add timetable class',periodFields,values=>save([...rows,values]),day?{day}:undefined)}>+ Add class</button>}
   </Card>;
 }
 export function Deadlines({data,me,open,act}){const [month,setMonth]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1)),[selected,setSelected]=useState('');const y=month.getFullYear(),m=month.getMonth(),count=new Date(y,m+1,0).getDate(),start=(month.getDay()+6)%7;const key=d=>new Date(d).toLocaleDateString('en-CA');const dayRows=selected?data.deadlines.filter(d=>key(d.due)===selected):data.deadlines;return <Card title="Deadlines" extra={me.role!=='student'&&<button className="btn" onClick={()=>edit(open,'New deadline',[sectionField(data),field('subject','Subject'),field('title','Assignment'),field('due','Due date','datetime-local')],v=>act('/deadlines','POST',v))}>+ Add</button>}><div className="calw"><div><div className="tools"><button className="btn" onClick={()=>setMonth(new Date(y,m-1,1))}>‹</button><b className="grow">{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</b><button className="btn" onClick={()=>setMonth(new Date(y,m+1,1))}>›</button></div><div className="cg">{[...days,'Sun'].map(d=><div className="dw" key={d}>{d}</div>)}{Array.from({length:start},(_,i)=><span key={'blank'+i}/>)}{Array.from({length:count},(_,i)=>{const k=key(new Date(y,m,i+1)),has=data.deadlines.some(d=>key(d.due)===k);return <button className={'cd '+(selected===k?'sel':key(new Date())===k?'tod':'')} key={i} onClick={()=>setSelected(selected===k?'':k)}>{i+1}<span className="dots">{has&&<i style={{background:'var(--co)'}}/>}</span></button>})}</div></div><div>{selected&&<button className="btn" onClick={()=>setSelected('')}>All deadlines</button>}{dayRows.map(d=>{const done=d.doneBy.some(u=>id(u)===id(me));return <div key={id(d)} className={'row dl '+(done?'done':'')}><div className="grow"><b>{d.title}</b><div className="mut sm">{d.subject} · {date(d.due)}</div></div>{me.role==='student'?<input aria-label="Mark complete" type="checkbox" checked={done} onChange={()=>act('/deadlines/'+id(d)+'/toggle','POST')}/>:<button className="mini" onClick={()=>act('/deadlines/'+id(d),'DELETE')}>Delete</button>}</div>})}{!dayRows.length&&<Empty>No deadlines.</Empty>}</div></div></Card>}

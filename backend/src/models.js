@@ -2,7 +2,7 @@ const mongoose=require('mongoose');const {Schema,model}=mongoose;const ref=(name
 const Department=make('Department',{name:str(),code:{...str(20),uppercase:true,unique:true}});
 const Section=make('Section',{department:ref('Department',true),year:{type:Number,required:true,min:1,max:4,validate:Number.isInteger},name:{...str(20),uppercase:true},classTeacher:ref('User')},[[{department:1,year:1,name:1},{unique:true}]]);
 const User=make('User',{name:str(),email:{...str(254),lowercase:true,unique:true},usn:{type:String,trim:true,uppercase:true,unique:true,sparse:true,match:/^[A-Z0-9-]{3,40}$/},mustChangePassword:{type:Boolean,default:false},passwordHash:{type:String,required:true,select:false},role:{type:String,enum:['student','faculty','admin'],required:true},section:ref('Section'),sections:[ref('Section')],subject:String,lastSeenAt:Date,active:{type:Boolean,default:true}});
-const Timetable=make('Timetable',{section:{...ref('Section',true),unique:true},entries:[{day:{type:Number,min:1,max:6,required:true},start:str(5),end:str(5),subject:str(),room:str(80)}]});
+const Timetable=make('Timetable',{section:{...ref('Section',true),unique:true},entries:[{day:{type:Number,min:1,max:6,required:true},start:str(5),end:str(5),subject:str(),room:str(80),faculty:ref('User')}]});
 const Deadline=make('Deadline',{section:ref('Section',true),subject:str(),title:str(),due:{type:Date,required:true},by:ref('User',true),doneBy:[ref('User')]});
 const Notice=make('Notice',{section:ref('Section'),text:str(2000),by:ref('User',true)});
 const Subject=make('Subject',{name:str(),code:str(30),semester:{type:Number,min:1,max:8,required:true},department:ref('Department')});
@@ -13,4 +13,5 @@ const Message=make('Message',{conversation:ref('Conversation',true),sender:ref('
 const Resource=make('Resource',{section:ref('Section',true),title:str(),subject:str(),by:ref('User',true),audience:{type:String,enum:['students','class']},file});
 const Notification=make('Notification',{user:ref('User',true),title:str(),body:String,resourceAudience:{type:String,enum:['students','class']},chatConversation:ref('Conversation'),read:{type:Boolean,default:false}},[[{user:1,createdAt:-1},{}]]);
 const study = require('./study-models')({Schema, make, ref, str, file});
-module.exports={...study,mongoose,Department,Section,User,Timetable,Deadline,Notice,Subject,Library,Conversation,Message,Resource,Notification};
+const teaching = require('./teaching-models')({Schema, make, ref, str});
+module.exports={...teaching,...study,mongoose,Department,Section,User,Timetable,Deadline,Notice,Subject,Library,Conversation,Message,Resource,Notification};

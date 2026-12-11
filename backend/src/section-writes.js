@@ -4,17 +4,21 @@ mongoose.set('transactionAsyncLocalStorage',true);
 
 let standaloneQueue=Promise.resolve();
 let supportsTransactions=false;
+const locks=()=>mongoose.connection.collection('academic_write_locks');
+const scheduleLock={_id:'teaching-schedule'};
 
 async function detectTransactions(){
   const topology=await mongoose.connection.db.admin().command({hello:1});
   supportsTransactions=Boolean(topology.setName||topology.msg==='isdbgrid');
+  if(supportsTransactions)await locks().updateOne(scheduleLock,{$setOnInsert:{version:0}},{upsert:true});
 }
 
-async function withSectionWrite(sectionIds,write,{missingOk=false}={}){
+async function withSectionWrite(sectionIds,write,{missingOk=false,schedule=false}={}){
   const ids=[...new Set(sectionIds.map(String))].sort();
-  if(!ids.length)return write();
+  if(!ids.length&&!schedule)return write();
 
-  const guarded=async()=>{
+  const guarded=async(session)=>{
+    if(schedule&&session)await locks().updateOne(scheduleLock,{$inc:{version:1}},{session});
     for(const id of ids){
       if(!mongoose.isValidObjectId(id))throw Object.assign(Error('Invalid identifier'),{status:400});
       // Touch the parent so linked writes and deletion conflict across server instances.

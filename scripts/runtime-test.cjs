@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),net=require('node:net'),crypto=require('node:crypto'),{spawn}=require('node:child_process'),{once}=require('node:events');
 const root=path.resolve(__dirname,'..'),backend=path.join(root,'backend');
 const {io}=require(path.join(root,'frontend/node_modules/socket.io-client'));const mongoose=require(path.join(backend,'node_modules/mongoose'));
-const db='studysync_test_'+crypto.randomBytes(8).toString('hex'),uri='mongodb://127.0.0.1:27017/'+db;
+const db='studysync_test_'+crypto.randomBytes(8).toString('hex'),uri='mongodb://127.0.0.1:'+Number(process.env.TEST_MONGO_PORT||27017)+'/'+db;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let child,client,browser;const sockets=[];
 function check(label){console.log('PASS — '+label)}
 async function port(){const s=net.createServer();await new Promise((r,j)=>s.listen(0,'127.0.0.1',r).once('error',j));const p=s.address().port;await new Promise(r=>s.close(r));return p}
@@ -167,7 +167,14 @@ const verifyStudyRestart = await require('./study-test.cjs')({
   json, request, a, f, s, t, outsider: importedLogin, subject: d.subjects[0]._id, bytes
 });
 check('Six study features, duplicate protection and student, owner and member permissions');
-if(process.argv.includes('--browser')){let playwright;try{playwright=require('playwright')}catch{throw Error('Install browser test dependency: npm install --no-save --package-lock=false playwright && npx playwright install chromium')};browser=await playwright.chromium.launch({headless:true});for(const [role,email,password] of [['admin',a.user.email,'Admin@123'],['faculty',f.user.email,'Faculty@123'],['student',s.user.email,'Student@123']]){const context=await browser.newContext({viewport:{width:1280,height:800}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/'+role);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('navigation',{name:'Main navigation'}).waitFor();await page.getByText(/Hello,/).waitFor();if(role==='student'){
+tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');
+for(const socket of sockets)socket.disconnect();
+// Reset the in-memory login limiter before bringing up the separate teaching accounts.
+await stop();
+await start();
+const teachingFixture = await require('./teaching-test.cjs')({ json, a, makeSection });
+check('Teaching tools enforce role, section, availability, overlapping acceptance, and coverage revisions');
+if(process.argv.includes('--browser')){await stop();await start();let playwright;try{playwright=require('playwright')}catch{throw Error('Install browser test dependency: npm install --no-save --package-lock=false playwright && npx playwright install chromium')};browser=await playwright.chromium.launch({headless:true,channel:process.env.TEST_CHROMIUM_CHANNEL||undefined});await require('./teaching-browser-test.cjs')({browser,base,...teachingFixture});check('Teaching workflows in faculty and student browsers');for(const [role,email,password] of [['admin',a.user.email,'Admin@123'],['faculty',f.user.email,'Faculty@123'],['student',s.user.email,'Student@123']]){const context=await browser.newContext({viewport:{width:1280,height:800}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/'+role);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('navigation',{name:'Main navigation'}).waitFor();await page.getByText(/Hello,/).waitFor();if(role==='student'){
   await page.getByRole('button',{name:'Study workspace',exact:true}).click();
   await page.getByText('Runtime doubt',{exact:true}).waitFor();
   for(const [tab,content] of [
@@ -226,5 +233,5 @@ if(role==='admin'){
   assert.equal(await page.getByRole('button',{name:/ · Unofficial/}).count(),role==='student'?1:0);
 }
 assert.deepEqual(errors,[]);await context.close();check('Browser '+role+' login and chat navigation')}}
-tx.disconnect();let seen;for(let i=0;i<20;i++){seen=await json(s.token,'/conversations/'+dm._id+'/presence');if(!seen.online&&seen.lastSeenAt)break;await wait(250)}assert(!seen.online&&seen.lastSeenAt);check('Last seen recorded after disconnect');for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');console.log('All requested runtime tests passed.');
+for(const x of sockets)x.disconnect();await stop();await start();const persisted=await json(t.token,'/messages/'+dm._id);assert(persisted.some(x=>x._id===attachment._id));assert.deepEqual(Buffer.from(await (await request(t.token,'/messages/'+attachment._id+'/file')).arrayBuffer()),bytes);check('Messages and GridFS files survive backend restart');await verifyStudyRestart();check('All six study features survive backend restart');await teachingFixture.verify();check('Substitutions, notification read state, and syllabus coverage survive backend restart');console.log('All requested runtime tests passed.');
 })().catch(e=>{console.error('FAIL — '+e.message);process.exitCode=1}).finally(async()=>{for(const x of sockets)x.disconnect();if(browser)await browser.close().catch(()=>{});await stop();if(client){await client.dropDatabase().catch(e=>{console.error('Could not remove isolated test database '+db+': '+e.message);process.exitCode=1});await client.close()}});
