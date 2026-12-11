@@ -37,7 +37,8 @@ label.f{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--mut)}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 #app{display:none;min-height:100vh;padding:28px 24px;gap:22px;grid-template-columns:72px minmax(0,1fr) 300px;max-width:1500px;margin:0 auto;perspective:1800px;align-items:start}
 .stage{display:contents}
-.orn{border-radius:40px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;align-items:center;position:sticky;top:calc(50vh - 160px);transform:translateZ(40px)}
+/* Keep sidebar labels above the transformed dashboard windows. */
+.orn{z-index:5;border-radius:40px;padding:10px 8px;display:flex;flex-direction:column;gap:6px;align-items:center;position:sticky;top:calc(50vh - 160px);transform:translateZ(40px)}
 .orn button{width:54px;height:54px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;color:var(--mut);position:relative;transition:background .15s,color .15s}
 .orn button svg{width:22px;height:22px}
 .orn button:hover{color:var(--ink)}
@@ -83,7 +84,7 @@ dialog{border:0;border-radius:32px;padding:26px;width:min(460px,92vw);color:var(
 dialog::backdrop{background:rgba(5,20,25,.35);backdrop-filter:blur(6px)}
 dialog form{display:grid;gap:14px}
 @media(max-width:1180px){#app{grid-template-columns:72px minmax(0,1fr)}.side{grid-column:2;transform:none;position:static;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}.side:hover{transform:none}}
-@media(max-width:700px){#app{grid-template-columns:1fr;padding:12px 10px 100px}.side{grid-column:1}.orn{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);top:auto;flex-direction:row;z-index:5;padding:6px}.orn .sep,.orn .tip{display:none}.win{min-height:auto;border-radius:28px}.mainw{transform:none!important}}
+@media(max-width:700px){#app{grid-template-columns:1fr;padding:12px 10px 100px}.side{grid-column:1}.orn{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);top:auto;flex-direction:row;padding:6px}.orn .sep,.orn .tip{display:none}.win{min-height:auto;border-radius:28px}.mainw{transform:none!important}}
 @media(max-width:600px){.tbl.stack thead{display:none}.tbl.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.tbl.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.tbl.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut);font-size:13px}}
 .chat{display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px;flex:1;min-height:560px}
 .cl{border-radius:26px;background:var(--glass2);border:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:4px;overflow:auto;max-height:70vh}
