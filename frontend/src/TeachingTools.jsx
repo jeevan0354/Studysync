@@ -243,14 +243,14 @@ function CoveragePicker({ token, data, open, student, entries }) {
   return <>
     {data.sections.length > 0 && <div className="teaching-fields">
       <label className="f">Section
-        <select className="in" value={section} onChange={event => {
+        <select className="in" aria-label="Section" value={section} onChange={event => {
           setSectionId(event.target.value); setSubject('');
         }}>
           {data.sections.map(item => <option key={id(item)} value={id(item)}>{label(item)}</option>)}
         </select>
       </label>
       <label className="f">Subject
-        <select className="in" value={selected || ''} disabled={!subjects.length} onChange={event => setSubject(event.target.value)}>
+        <select className="in" aria-label="Subject" value={selected || ''} disabled={!subjects.length} onChange={event => setSubject(event.target.value)}>
           {subjects.length ? subjects.map(item => <option key={item}>{item}</option>) : <option value="">No assigned subjects</option>}
         </select>
       </label>
